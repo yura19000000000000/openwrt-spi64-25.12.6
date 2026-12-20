@@ -1,4 +1,4 @@
-name: Build OpenWrt 25.12.7 (Beeline SBT+ SPI 64)
+name: Build OpenWrt (Beeline SBT+ SPI 64)
 
 on:
   workflow_dispatch:
@@ -19,22 +19,23 @@ jobs:
             gettext git libncurses-dev libssl-dev python3-setuptools python3-dev \
             rsync unzip zlib1g-dev file wget swig libelf-dev qemu-utils ca-certificates
 
-      - name: Clone OpenWrt v25.12.7
+      - name: Clone OpenWrt (25.12.7 with fallback to 25.12.6)
         run: |
-          HOST="github.com"
-          ORG="openwrt"
-          REPO="openwrt.git"
-          git clone --depth 1 -b v25.12.7 "https://${HOST}/${ORG}/${REPO}" openwrt
+          if git clone --depth 1 -b v25.12.7 https://github.com/openwrt/openwrt.git openwrt; then
+            echo "REF=25.12.7" >> "$GITHUB_ENV"
+          else
+            echo "Tag v25.12.7 not found, falling back to v25.12.6"
+            git clone --depth 1 -b v25.12.6 https://github.com/openwrt/openwrt.git openwrt
+            echo "REF=25.12.6" >> "$GITHUB_ENV"
+          fi
 
-      - name: Clone custom LuCI apps (gSpotx2f) & fantastic-keyring
+      - name: Clone custom LuCI apps and keyring
         run: |
-          HOST="github.com"
-          DEV="gSpotx2f"
           mkdir -p openwrt/package/custom
-          git clone --depth 1 "https://${HOST}/${DEV}/luci-app-disks-info.git" openwrt/package/custom/luci-app-disks-info
-          git clone --depth 1 "https://${HOST}/${DEV}/luci-app-cpu-status.git" openwrt/package/custom/luci-app-cpu-status
-          git clone --depth 1 "https://${HOST}/${DEV}/luci-app-temp-status.git" openwrt/package/custom/luci-app-temp-status
-          git clone --depth 1 "https://${HOST}/fantastic-packages/fantastic-keyring.git" openwrt/package/custom/fantastic-keyring
+          git clone --depth 1 https://github.com/gSpotx2f/luci-app-disks-info.git openwrt/package/custom/luci-app-disks-info
+          git clone --depth 1 https://github.com/gSpotx2f/luci-app-cpu-status.git openwrt/package/custom/luci-app-cpu-status
+          git clone --depth 1 https://github.com/gSpotx2f/luci-app-temp-status.git openwrt/package/custom/luci-app-temp-status
+          git clone --depth 1 https://github.com/fantastic-packages/fantastic-keyring.git openwrt/package/custom/fantastic-keyring
 
       - name: Update and install feeds
         working-directory: openwrt
@@ -42,66 +43,49 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: Inject custom DTS, device profile and fantastic-packages repo
+      - name: Inject DTS, profile, apk feeds and Wi-Fi setup
+        env:
+          WIFI_KEY_SECRET: ${{ secrets.WIFI_KEY }}
         run: |
+          WIFI_PASS="${WIFI_KEY_SECRET:-460EE236}"
+
           cp -v target/linux/ramips/dts/mt7621_beeline_sbtplus.dtsi openwrt/target/linux/ramips/dts/
           cp -v target/linux/ramips/dts/mt7621_beeline_sbtplusspi.dts openwrt/target/linux/ramips/dts/
-          {
-            echo ""
-            cat target/linux/ramips/image/beeline_sbtplusspi.mk
-          } >> openwrt/target/linux/ramips/image/mt7621.mk
+          printf '\n' >> openwrt/target/linux/ramips/image/mt7621.mk
+          cat target/linux/ramips/image/beeline_sbtplusspi.mk >> openwrt/target/linux/ramips/image/mt7621.mk
 
-          mkdir -p openwrt/files/etc/apk/repositories.d
-          mkdir -p openwrt/files/etc/apk/keys
-          FP_HOST="fantastic-packages.github.io"
-          FP_PATH="releases/25.12/packages/mipsel_24kc"
-          cat <<EOF > openwrt/files/etc/apk/repositories.d/customfeeds.list
-https://${FP_HOST}/${FP_PATH}/packages/packages.adb
-https://${FP_HOST}/${FP_PATH}/luci/packages.adb
-https://${FP_HOST}/${FP_PATH}/special/packages.adb
-EOF
+          mkdir -p openwrt/files/etc/apk/repositories.d openwrt/files/etc/apk/keys
+          FP_BASE="https://fantastic-packages.github.io/packages/releases/25.12/packages/mipsel_24kc"
+          printf '%s\n' \
+            "${FP_BASE}/packages/packages.adb" \
+            "${FP_BASE}/luci/packages.adb" \
+            "${FP_BASE}/special/packages.adb" \
+            > openwrt/files/etc/apk/repositories.d/customfeeds.list
 
           mkdir -p openwrt/files/etc/uci-defaults
-          cat <<'EOF' > openwrt/files/etc/uci-defaults/99-wifi-setup
-#!/bin/sh
-set -e
-
-uci -q get wireless.radio0 >/dev/null && {
-  uci set wireless.radio0.disabled='0'
-  uci set wireless.radio0.country='RU'
-}
-uci -q get wireless.default_radio0 >/dev/null && {
-  uci set wireless.default_radio0.disabled='0'
-  uci set wireless.default_radio0.ssid='Tplink-190'
-  uci set wireless.default_radio0.encryption='psk2'
-  uci set wireless.default_radio0.key='460EE236'
-}
-
-uci -q get wireless.radio1 >/dev/null && {
-  uci set wireless.radio1.disabled='0'
-  uci set wireless.radio1.country='RU'
-}
-uci -q get wireless.default_radio1 >/dev/null && {
-  uci set wireless.default_radio1.disabled='0'
-  uci set wireless.default_radio1.ssid='Tplink-190 5G'
-  uci set wireless.default_radio1.encryption='psk2'
-  uci set wireless.default_radio1.key='460EE236'
-}
-
-uci commit wireless
-exit 0
-EOF
+          printf '%s\n' \
+            '#!/bin/sh' \
+            'set -e' \
+            "uci -q get wireless.radio0 >/dev/null && uci set wireless.radio0.disabled='0' && uci set wireless.radio0.country='RU'" \
+            "uci -q get wireless.default_radio0 >/dev/null && uci set wireless.default_radio0.disabled='0' && uci set wireless.default_radio0.ssid='Tplink-190' && uci set wireless.default_radio0.encryption='psk2' && uci set wireless.default_radio0.key='${WIFI_PASS}'" \
+            "uci -q get wireless.radio1 >/dev/null && uci set wireless.radio1.disabled='0' && uci set wireless.radio1.country='RU'" \
+            "uci -q get wireless.default_radio1 >/dev/null && uci set wireless.default_radio1.disabled='0' && uci set wireless.default_radio1.ssid='Tplink-190 5G' && uci set wireless.default_radio1.encryption='psk2' && uci set wireless.default_radio1.key='${WIFI_PASS}'" \
+            'uci commit wireless' \
+            'exit 0' \
+            > openwrt/files/etc/uci-defaults/99-wifi-setup
           chmod +x openwrt/files/etc/uci-defaults/99-wifi-setup
 
-      - name: Apply official config.buildinfo + custom .config
+      - name: Apply official config.buildinfo and custom .config
         working-directory: openwrt
         run: |
-          DL_HOST="downloads.openwrt.org"
-          CFG_PATH="releases/25.12.7/targets/ramips/mt7621/config.buildinfo"
-          wget --tries=3 --timeout=20 -O .config "https://${DL_HOST}/${CFG_PATH}"
+          CFG_URL="https://downloads.openwrt.org/releases/${REF}/targets/ramips/mt7621/config.buildinfo"
+          if ! wget --tries=3 --timeout=20 -q -O .config "$CFG_URL"; then
+            wget --tries=3 --timeout=20 -q -O .config \
+              "https://downloads.openwrt.org/releases/25.12.6/targets/ramips/mt7621/config.buildinfo"
+          fi
           sed -i 's/^CONFIG_TARGET_ramips_mt7621_DEVICE_.*=y/# & is not set/' .config
           sed -i '/luci-i18n-/d' .config
-          echo "CONFIG_PACKAGE_fantastic-keyring=y" >> .config
+          printf '%s\n' 'CONFIG_PACKAGE_fantastic-keyring=y' >> .config
           cat ../.config >> .config
           make defconfig
           grep -E 'beeline_sbtplusspi|CONFIG_TARGET_ramips_mt7621_DEVICE_' .config | head -n 20 || true
@@ -110,17 +94,17 @@ EOF
         working-directory: openwrt
         run: |
           make download -j$(nproc)
-          find dl -size -1024c -exec ls -l {} \; -exec rm -f {} \;
+          find dl -size -1024c -delete
 
-      - name: Compile OpenWrt 25.12.7
+      - name: Compile firmware
         working-directory: openwrt
         run: |
-          make -j$(nproc) || make -j1 V=s
+          make -j$(nproc)
 
       - name: Upload firmware artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: OpenWrt-25.12.7-Beeline-SBTPlus-SPI64
+          name: OpenWrt-${{ env.REF }}-Beeline-SBTPlus-SPI64
           path: openwrt/bin/targets/ramips/mt7621/*
           if-no-files-found: ignore
