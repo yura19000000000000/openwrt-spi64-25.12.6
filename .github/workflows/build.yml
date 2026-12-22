@@ -1,4 +1,4 @@
-name: Build OpenWrt 25.12.7 (Beeline SBT+ SPI 64)
+name: Build ImmortalWrt 25.12.2 (Beeline SBT+ SPI 64)
 
 on:
   workflow_dispatch:
@@ -19,9 +19,9 @@ jobs:
             gettext git libncurses-dev libssl-dev python3-setuptools python3-dev \
             rsync unzip zlib1g-dev file wget swig libelf-dev qemu-utils ca-certificates
 
-      - name: Clone OpenWrt v25.12.7
+      - name: Clone ImmortalWrt 25.12.2
         run: |
-          git clone --depth 1 -b v25.12.7 https://github.com/openwrt/openwrt.git openwrt
+          git clone --depth 1 -b v25.12.2 https://github.com/immortalwrt/immortalwrt.git openwrt
 
       - name: Clone custom LuCI apps and keyring
         run: |
@@ -73,7 +73,7 @@ jobs:
         working-directory: openwrt
         run: |
           wget --tries=3 --timeout=20 -O .config \
-            "https://downloads.openwrt.org/releases/25.12.7/targets/ramips/mt7621/config.buildinfo"
+            "https://downloads.immortalwrt.org/releases/25.12.2/targets/ramips/mt7621/config.buildinfo"
           sed -i 's/^CONFIG_TARGET_ramips_mt7621_DEVICE_.*=y/# & is not set/' .config
           sed -i '/luci-i18n-/d' .config
           printf '%s\n' 'CONFIG_PACKAGE_fantastic-keyring=y' >> .config
@@ -96,7 +96,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: OpenWrt-25.12.7-Beeline-SBTPlus-SPI64
+          name: ImmortalWrt-25.12.2-Beeline-SBTPlus-SPI64
           path: openwrt/bin/targets/ramips/mt7621/*
           if-no-files-found: ignore
 
