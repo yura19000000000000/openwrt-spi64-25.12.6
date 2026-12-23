@@ -23,14 +23,6 @@ jobs:
         run: |
           git clone --depth 1 -b v25.12.2 https://github.com/immortalwrt/immortalwrt.git openwrt
 
-      - name: Clone custom LuCI apps and keyring
-        run: |
-          mkdir -p openwrt/package/custom
-          git clone --depth 1 https://github.com/gSpotx2f/luci-app-disks-info.git openwrt/package/custom/luci-app-disks-info
-          git clone --depth 1 https://github.com/gSpotx2f/luci-app-cpu-status.git openwrt/package/custom/luci-app-cpu-status
-          git clone --depth 1 https://github.com/gSpotx2f/luci-app-temp-status.git openwrt/package/custom/luci-app-temp-status
-          git clone --depth 1 https://github.com/fantastic-packages/fantastic-keyring.git openwrt/package/custom/fantastic-keyring
-
       - name: Update and install feeds
         working-directory: openwrt
         run: |
@@ -76,8 +68,9 @@ jobs:
             "https://downloads.immortalwrt.org/releases/25.12.2/targets/ramips/mt7621/config.buildinfo"
           sed -i 's/^CONFIG_TARGET_ramips_mt7621_DEVICE_.*=y/# & is not set/' .config
           sed -i '/luci-i18n-/d' .config
-          printf '%s\n' 'CONFIG_PACKAGE_fantastic-keyring=y' >> .config
-          cat ../.config >> .config
+          # из репо-конфига берём только не-пакетные опции (устройство, rootfs и т.п.);
+          # все CONFIG_PACKAGE_* отбрасываем
+          grep -Ev '^CONFIG_PACKAGE_' ../.config >> .config || true
           make defconfig
           grep -E 'beeline_sbtplusspi|CONFIG_TARGET_ramips_mt7621_DEVICE_' .config | head -n 20 || true
 
@@ -99,4 +92,3 @@ jobs:
           name: ImmortalWrt-25.12.2-Beeline-SBTPlus-SPI64
           path: openwrt/bin/targets/ramips/mt7621/*
           if-no-files-found: ignore
-
